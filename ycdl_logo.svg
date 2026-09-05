@@ -6,11 +6,35 @@
    xmlns:svg="http://www.w3.org/2000/svg"
    xmlns="http://www.w3.org/2000/svg"
    xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
    width="640"
    height="640"
    viewBox="0 0 640 640"
    id="svg2"
-   version="1.1">
+   version="1.1"
+   sodipodi:docname="ycdl_logo.svg"
+   inkscape:version="0.92.3 (2405546, 2018-03-11)">
+  <sodipodi:namedview
+     pagecolor="#ffffff"
+     bordercolor="#666666"
+     borderopacity="1"
+     objecttolerance="10"
+     gridtolerance="10"
+     guidetolerance="10"
+     inkscape:pageopacity="0"
+     inkscape:pageshadow="2"
+     inkscape:window-width="1920"
+     inkscape:window-height="1019"
+     id="namedview22"
+     showgrid="false"
+     inkscape:zoom="1.0429825"
+     inkscape:cx="270.94563"
+     inkscape:cy="333.77044"
+     inkscape:window-x="-8"
+     inkscape:window-y="-8"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg2" />
   <defs
      id="defs4">
     <clipPath
@@ -63,31 +87,31 @@
         <dc:format>image/svg+xml</dc:format>
         <dc:type
            rdf:resource="http://purl.org/dc/dcmitype/StillImage" />
-        <dc:title></dc:title>
+        <dc:title />
       </cc:Work>
     </rdf:RDF>
   </metadata>
   <g
-     style="stroke-width:0.625"
+     style="stroke-width:0.50507551"
      id="layer1"
-     transform="matrix(1.6000001,0,0,1.6000001,-279.84702,-517.31831)">
+     transform="matrix(1.979902,0,0,1.979902,-422.27391,-716.13008)">
     <g
-       style="stroke-width:0.625"
+       style="stroke-width:0.50507551"
        id="g10"
        transform="matrix(1.3333333,0,0,-1.3333333,-114.068,677.6876)">
       <g
-         style="stroke-width:0.625"
+         style="stroke-width:0.50507551"
          id="g12"
          transform="scale(0.1)">
         <g
-           style="stroke-width:0.625"
+           style="stroke-width:0.50507551"
            id="g14">
           <g
-             style="stroke-width:0.625"
+             style="stroke-width:0.50507551"
              id="g16"
              clip-path="url(#clipPath20)">
             <g
-               style="stroke-width:0.625"
+               style="stroke-width:0.50507551"
                id="g22"
                clip-path="url(#clipPath26)" />
           </g>
@@ -95,7 +119,7 @@
       </g>
     </g>
     <g
-       style="stroke-width:0.625"
+       style="stroke-width:0.50507551"
        id="g4256"
        transform="matrix(1.0181818,0,0,1.0181818,-3.9073586,-12.424091)">
       <circle
@@ -103,11 +127,12 @@
          cy="526.18109"
          cx="372.04724"
          id="path4236"
-         style="opacity:1;fill:url(#linearGradient4244);fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:6.24999952;stroke-linecap:round;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1" />
+         style="opacity:1;fill:url(#linearGradient4244);fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:5.05075502;stroke-linecap:round;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1" />
       <path
-         style="opacity:1;fill:#ffffff;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:6.24999952;stroke-linecap:round;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"
+         style="opacity:1;fill:#ffffff;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:5.05075502;stroke-linecap:round;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"
          d="m 341.68884,417.25239 v 129.3164 h -38.57031 l 68.92774,88.54102 68.92968,-88.54102 h -38.57226 v -129.3164 z"
-         id="path4254" />
+         id="path4254"
+         inkscape:connector-curvature="0" />
     </g>
   </g>
 </svg>
