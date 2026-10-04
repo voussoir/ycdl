@@ -182,7 +182,7 @@ class Channel(ObjectBase):
         Fetch new videos on the channel.
 
         force:
-            If True, all of the channel's videos will be re-downloaded.
+            If True, all of the channel's videos will be fetched.
             If False, we will first look for new videos, then refresh any
             individual videos that need special attention (unlisted, premieres,
             livestreams).
