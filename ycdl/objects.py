@@ -191,7 +191,7 @@ class Channel(ObjectBase):
             If True, we will use the RSS feed to look for new videos, so that
             we can save some API calls.
             If False, we will only use the tokened Youtube API.
-            Has no effect when force=True.
+            Has no effect when force=True, which always uses the API.
         '''
         log.info('Refreshing %s.', self)
 
