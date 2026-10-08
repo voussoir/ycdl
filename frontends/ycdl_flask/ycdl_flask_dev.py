@@ -68,10 +68,10 @@ def ycdl_flask_launch(
         message += ' (https)'
     log.info(message)
 
-    if refresh_rate is None:
-        log.info('No background refresher thread because --refresh-rate was not passed.')
-    else:
-        backend.common.start_refresher_thread(refresh_rate)
+    backend.common.start_background_threads(
+        refresh_rate=refresh_rate,
+        shorts_rate=300,
+    )
 
     try:
         http.serve_forever()

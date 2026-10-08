@@ -132,7 +132,7 @@ def ignore_shorts_thread(rate):
 
         last_commit_id = ycdldb.last_commit_id
 
-        log.info('Starting shorts job.')
+        log.loud('Starting shorts job.')
         videos = ycdldb.get_videos_by_sql('''
         SELECT * FROM videos
         LEFT JOIN channels ON channels.id = videos.author_id
@@ -157,10 +157,15 @@ def ignore_shorts_thread(rate):
                     continue
         time.sleep(rate)
 
-def start_refresher_thread(rate):
-    log.info('Starting refresher thread, once per %d seconds.', rate)
-    refresher = threading.Thread(target=refresher_thread, args=[rate], daemon=True)
-    refresher.start()
+def start_background_threads(*, refresh_rate, shorts_rate):
+    if refresh_rate:
+        log.info('Starting refresher thread, once per %d seconds.', refresh_rate)
+        refresher = threading.Thread(target=refresher_thread, args=[refresh_rate], daemon=True)
+        refresher.start()
+    else:
+        log.info('No background refresher thread because --refresh-rate was not passed.')
 
-    shorts_killer = threading.Thread(target=ignore_shorts_thread, args=[60], daemon=True)
-    shorts_killer.start()
+    if shorts_rate:
+        log.info('Starting shorts_killer thread, once per %d seconds.', shorts_rate)
+        shorts_killer = threading.Thread(target=ignore_shorts_thread, args=[shorts_rate], daemon=True)
+        shorts_killer.start()

@@ -19,4 +19,4 @@ site.debug = False
 
 # NOTE: Consider adding a local .json config file.
 backend.common.init_ycdldb()
-backend.common.start_refresher_thread(86400)
+backend.common.start_background_threads(refresh_rate=86400, shorts_rate=300)
