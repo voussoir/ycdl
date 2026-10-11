@@ -174,12 +174,15 @@ class YCDLDBChannelMixin:
             self,
             *,
             force=False,
-            rss_assisted=True,
+            rss_assisted=None,
             skip_failures=False,
         ):
         log.info('Refreshing all channels.')
 
         channels = self.get_channels_by_sql('SELECT * FROM channels WHERE autorefresh == 1')
+
+        if rss_assisted is None:
+            rss_assisted = self.config['rss_assisted']
 
         if rss_assisted and not force:
             return self._rss_assisted_refresh(channels, skip_failures=skip_failures)

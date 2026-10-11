@@ -177,7 +177,12 @@ class Channel(ObjectBase):
         return j
 
     @worms.atomic
-    def refresh(self, *, force=False, rss_assisted=True):
+    def refresh(
+            self,
+            *,
+            force=False,
+            rss_assisted=None,
+        ):
         '''
         Fetch new videos on the channel.
 
@@ -194,6 +199,9 @@ class Channel(ObjectBase):
             Has no effect when force=True, which always uses the API.
         '''
         log.info('Refreshing %s.', self)
+
+        if rss_assisted is None:
+            rss_assisted = self.ycdldb.config['rss_assisted']
 
         if force or (not self.uploads_playlist):
             self.reset_uploads_playlist_id()

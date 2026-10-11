@@ -45,6 +45,9 @@ jinja_filters.register_all(site)
 site.debug = True
 site.localhost_only = False
 
+# To be set by init_ycdldb.
+ycdldb = None
+
 # This timestamp indicates the last time that all channels got a refresh.
 # If the user clicks the "refresh all channels" button, we can update this
 # timestamp so that the background refresher thread knows that it can wait
@@ -98,15 +101,17 @@ def init_ycdldb(*args, **kwargs):
     global ycdldb
     ycdldb = ycdl.ycdldb.YCDLDB.closest_ycdldb(*args, **kwargs)
 
-def refresh_all_channels():
-    with ycdldb.transaction:
-        ycdldb.refresh_all_channels(force=False, skip_failures=True)
-
-def refresher_thread(rate):
+def refresher_thread_rss_assisted(rate):
     global last_refresh
+
+    def refresh_all_channels():
+        with ycdldb.transaction:
+            ycdldb.refresh_all_channels(force=False, rss_assisted=True, skip_failures=True)
+
     while True:
         # If the user pressed the refresh button, the thread will wake from
         # sleep and find that it should go back to sleep for a little longer.
+        # See channel_endpoints.post_refresh_all_channels.
         while True:
             next_refresh = last_refresh + rate
             wait = next_refresh - time.time()
@@ -121,6 +126,19 @@ def refresher_thread(rate):
         )
         refresh_job.start()
         last_refresh = time.time()
+
+def refresher_thread_no_rss(rate):
+    time.sleep(30)
+    while True:
+        channels = list(ycdldb.get_channels_by_sql('SELECT * FROM channels WHERE autorefresh == 1 ORDER BY RANDOM()'))
+        sleep_between = rate / len(channels)
+        for channel in channels:
+            with ycdldb.transaction:
+                try:
+                    channel.refresh(rss_assisted=False)
+                except Exception as exc:
+                    log.warning(exc)
+            time.sleep(sleep_between)
 
 def ignore_shorts_thread(rate):
     last_commit_id = None
@@ -160,7 +178,11 @@ def ignore_shorts_thread(rate):
 def start_background_threads(*, refresh_rate, shorts_rate):
     if refresh_rate:
         log.info('Starting refresher thread, once per %d seconds.', refresh_rate)
-        refresher = threading.Thread(target=refresher_thread, args=[refresh_rate], daemon=True)
+        if ycdldb.config['rss_assisted']:
+            target = refresher_thread_rss_assisted
+        else:
+            target = refresher_thread_no_rss
+        refresher = threading.Thread(target=target, args=[refresh_rate], daemon=True)
         refresher.start()
     else:
         log.info('No background refresher thread because --refresh-rate was not passed.')
