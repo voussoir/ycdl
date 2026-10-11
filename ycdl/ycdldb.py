@@ -458,7 +458,9 @@ class YCDLDB(
             raise exceptions.BadDataDirectory(self.data_directory.absolute_path)
 
         # DATABASE
-        self._init_sql(create=create, skip_version_check=skip_version_check)
+        self._create = create
+        self._skip_version_check = skip_version_check
+        self._init_sql()
 
         # CONFIG
         self.config_filepath = self.data_directory.with_child(constants.DEFAULT_CONFIGNAME)
@@ -492,19 +494,19 @@ class YCDLDB(
         self.COLUMNS = constants.SQL_COLUMNS
         self.COLUMN_INDEX = constants.SQL_INDEX
 
-    def _init_sql(self, create, skip_version_check):
+    def _init_sql(self):
         self.database_filepath = self.data_directory.with_child(constants.DEFAULT_DBNAME)
         existing_database = self.database_filepath.exists
-        if not existing_database and not create:
+        if not existing_database and not self._create:
             msg = f'"{self.database_filepath.absolute_path}" does not exist and create is off.'
             raise FileNotFoundError(msg)
 
         self.data_directory.makedirs(exist_ok=True)
-        self.sql_read = self._make_sqlite_read_connection(self.database_filepath)
         self.sql_write = self._make_sqlite_write_connection(self.database_filepath)
+        self.sql_read = self._make_sqlite_read_connection(self.database_filepath)
 
         if existing_database:
-            if not skip_version_check:
+            if not self._skip_version_check:
                 self._check_version()
             with self.transaction:
                 self._load_pragmas()
