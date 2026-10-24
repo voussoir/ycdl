@@ -87,6 +87,9 @@ class Youtube:
                 break
 
     def get_playlist_videos(self, playlist_id) -> typing.Iterable[Video]:
+        # The Playlist API doesn't return the statistics part, so we must get
+        # video IDs from the playlist and then request the full video bodies
+        # from those IDs.
         paginator = self._playlist_paginator(playlist_id)
         video_ids = (item['contentDetails']['videoId'] for item in paginator)
         videos = self.get_videos(video_ids)
