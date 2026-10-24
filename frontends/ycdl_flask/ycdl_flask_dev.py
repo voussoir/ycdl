@@ -87,8 +87,8 @@ def ycdl_flask_launch_argparse(args):
         use_https=args.use_https,
     )
 
-@vlogging.main_decorator
 @operatornotify.main_decorator(subject='YCDL', notify_every_line=True)
+@vlogging.main_decorator(log=log)
 def main(argv):
     parser = argparse.ArgumentParser(
         description='''
