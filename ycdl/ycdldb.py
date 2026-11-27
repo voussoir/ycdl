@@ -321,7 +321,7 @@ class YCDLDBVideoMixin:
         # explain = self.execute('EXPLAIN QUERY PLAN ' + query, bindings)
         # log.debug('\n'.join(str(x) for x in explain.fetchall()))
 
-        rows = self.select(query, bindings)
+        rows = self.select_generator(query, bindings)
         for row in rows:
             yield self.get_cached_instance(objects.Video, row)
 
@@ -460,14 +460,27 @@ class YCDLDB(
         # DATABASE
         self._create = create
         self._skip_version_check = skip_version_check
-        self._init_sql()
+
+        self.database_filepath = self.data_directory.with_child(constants.DEFAULT_DBNAME)
+        existing_database = self.database_filepath.exists
+        if not existing_database and not self._create:
+            msg = f'"{self.database_filepath.absolute_path}" does not exist and create is off.'
+            raise FileNotFoundError(msg)
+
+        self.data_directory.makedirs(exist_ok=True)
+        self.connect(self.database_filepath)
+
+        if existing_database:
+            if not self._skip_version_check:
+                self._check_version()
+        else:
+            self._first_time_setup()
 
         # CONFIG
         self.config_filepath = self.data_directory.with_child(constants.DEFAULT_CONFIGNAME)
         self.load_config()
 
         # WORMS
-        self._init_column_index()
         self._init_caches()
         self.id_type = str
 
@@ -476,7 +489,7 @@ class YCDLDB(
         Compare database's user_version against constants.DATABASE_VERSION,
         raising exceptions.DatabaseOutOfDate if not correct.
         '''
-        existing = self.pragma_read('user_version')
+        existing = self.pragma_read_one('user_version')
         if existing != constants.DATABASE_VERSION:
             raise exceptions.DatabaseOutOfDate(
                 existing=existing,
@@ -490,39 +503,11 @@ class YCDLDB(
             objects.Video: cacheclass.Cache(maxlen=50_000),
         }
 
-    def _init_column_index(self):
-        self.COLUMNS = constants.SQL_COLUMNS
-        self.COLUMN_INDEX = constants.SQL_INDEX
-
-    def _init_sql(self):
-        self.database_filepath = self.data_directory.with_child(constants.DEFAULT_DBNAME)
-        existing_database = self.database_filepath.exists
-        if not existing_database and not self._create:
-            msg = f'"{self.database_filepath.absolute_path}" does not exist and create is off.'
-            raise FileNotFoundError(msg)
-
-        self.data_directory.makedirs(exist_ok=True)
-        self.sql_write = self._make_sqlite_write_connection(self.database_filepath)
-        self.sql_read = self._make_sqlite_read_connection(self.database_filepath)
-
-        if existing_database:
-            if not self._skip_version_check:
-                self._check_version()
-            with self.transaction:
-                self._load_pragmas()
-        else:
-            self._first_time_setup()
-
     def _first_time_setup(self):
         log.info('Running first-time database setup.')
         with self.transaction:
-            self._load_pragmas()
             self.pragma_write('user_version', constants.DATABASE_VERSION)
-            self.executescript(constants.DB_INIT)
-
-    def _load_pragmas(self):
-        log.debug('Reloading pragmas.')
-        self.pragma_write('cache_size', 10000)
+            self.execute_script(constants.DB_INIT)
 
     @classmethod
     def closest_ycdldb(cls, youtube=None, path='.', *args, **kwargs):

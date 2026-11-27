@@ -1,15 +1,14 @@
 '''
-This file is the gevent launcher for local / development use.
+This file is the launcher for local / development use.
 '''
-import gevent.monkey; gevent.monkey.patch_all()
-import werkzeug.middleware.proxy_fix
-
 import argparse
-import gevent.pywsgi
 import os
 import sys
+import werkzeug.serving
+werkzeug.serving._log_add_style = False
 
 from voussoirkit import betterhelp
+from voussoirkit import flasktools
 from voussoirkit import operatornotify
 from voussoirkit import pathclass
 from voussoirkit import vlogging
@@ -20,38 +19,18 @@ import ycdl
 import backend
 
 site = backend.site
-site.wsgi_app = werkzeug.middleware.proxy_fix.ProxyFix(site.wsgi_app)
 site.debug = True
 
 ####################################################################################################
 
 site = backend.site
 
-HTTPS_DIR = pathclass.Path(__file__).parent.with_child('https')
-
 def ycdl_flask_launch(
         *,
         localhost_only,
         port,
         refresh_rate,
-        use_https,
     ):
-    if use_https is None:
-        use_https = port == 443
-
-    if use_https:
-        http = gevent.pywsgi.WSGIServer(
-            listener=('0.0.0.0', port),
-            application=site,
-            keyfile=HTTPS_DIR.with_child('ycdl.key').absolute_path,
-            certfile=HTTPS_DIR.with_child('ycdl.crt').absolute_path,
-        )
-    else:
-        http = gevent.pywsgi.WSGIServer(
-            listener=('0.0.0.0', port),
-            application=site,
-        )
-
     if localhost_only:
         log.info('Setting localhost_only=True')
         site.localhost_only = True
@@ -64,8 +43,6 @@ def ycdl_flask_launch(
         return 1
 
     message = f'Starting server on port {port}, pid={os.getpid()}.'
-    if use_https:
-        message += ' (https)'
     log.info(message)
 
     backend.common.start_background_threads(
@@ -74,17 +51,27 @@ def ycdl_flask_launch(
     )
 
     try:
-        http.serve_forever()
+        site.run(
+            host='0.0.0.0',
+            port=port,
+            threaded=True,
+            debug=True,
+            use_reloader=False,
+            request_handler=flasktools.MyWSGIRequestHandler,
+        )
+        backend.common.ycdldb.close()
+        return 0
     except KeyboardInterrupt:
         log.info('Goodbye')
-        return 0
+
+    backend.common.ycdldb.close()
+    return 0
 
 def ycdl_flask_launch_argparse(args):
     return ycdl_flask_launch(
         localhost_only=args.localhost_only,
         port=args.port,
         refresh_rate=args.refresh_rate,
-        use_https=args.use_https,
     )
 
 @operatornotify.main_decorator(subject='YCDL', notify_every_line=True)
@@ -92,7 +79,7 @@ def ycdl_flask_launch_argparse(args):
 def main(argv):
     parser = argparse.ArgumentParser(
         description='''
-        This file is the gevent launcher for local / development use.
+        This file is the launcher for local / development use.
         ''',
     )
     parser.add_argument(
@@ -102,16 +89,6 @@ def main(argv):
         default=5000,
         help='''
         Port number on which to run the server.
-        ''',
-    )
-    parser.add_argument(
-        '--https',
-        dest='use_https',
-        action='store_true',
-        help='''
-        If this flag is not passed, HTTPS will automatically be enabled if the port
-        is 443. You can pass this flag to enable HTTPS on other ports.
-        We expect to find ycdl.key and ycdl.crt in frontends/ycdl_flask/https.
         ''',
     )
     parser.add_argument(

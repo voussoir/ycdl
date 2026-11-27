@@ -26,7 +26,6 @@ def post_mark_video_state():
             for video in videos:
                 video.mark_state(state)
     except ycdl.exceptions.InvalidVideoState as exc:
-        common.ycdldb.rollback()
         return flasktools.json_response(exc.jsonify(), status=400)
 
     return flasktools.json_response({'video_ids': video_ids, 'state': state})

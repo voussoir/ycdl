@@ -237,7 +237,8 @@ class Channel(ObjectBase):
         # private, or deleted videos. At this time we have no special handling
         # for deleted videos, but they simply won't come back from ytapi.
         if force:
-            known_ids = {v.id for v in self.ycdldb.get_videos(channel_id=self.id)}
+            query = 'SELECT id FROM videos WHERE author_id == ?'
+            known_ids = set(self.ycdldb.select_column(query, [self.id]))
             refresh_ids.update(known_ids.difference(seen_ids))
 
         # 2. Premieres or live events which may now be over but were not

@@ -48,21 +48,21 @@ class Migrator:
         for (name, table) in self.tables.items():
             if name not in self.existing_tables:
                 continue
-            self.ycdldb.execute(f'ALTER TABLE {name} RENAME TO {name}_old')
+            self.ycdldb.execute_write(f'ALTER TABLE {name} RENAME TO {name}_old')
 
         for (name, table) in self.tables.items():
-            self.ycdldb.execute(table['create'])
+            self.ycdldb.execute_write(table['create'])
 
         for (name, table) in self.tables.items():
-            self.ycdldb.execute(table['transfer'])
+            self.ycdldb.execute_write(table['transfer'])
 
         for (name, query) in self.tables.items():
             if name not in self.existing_tables:
                 continue
-            self.ycdldb.execute(f'DROP TABLE {name}_old')
+            self.ycdldb.execute_write(f'DROP TABLE {name}_old')
 
         for (name, query) in self.indices:
-            self.ycdldb.execute(query)
+            self.ycdldb.execute_write(query)
         self.ycdldb.pragma_write('foreign_keys', 'ON')
 
 def upgrade_1_to_2(ycdldb):
@@ -420,7 +420,7 @@ def upgrade_all(data_directory):
     '''
     ycdldb = ycdl.ycdldb.YCDLDB(data_directory, skip_version_check=True)
 
-    current_version = ycdldb.pragma_read('user_version')
+    current_version = ycdldb.pragma_read_one('user_version')
     needed_version = ycdl.constants.DATABASE_VERSION
 
     if current_version == needed_version:
