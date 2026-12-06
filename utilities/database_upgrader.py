@@ -1,78 +1,31 @@
 import argparse
+import re
+import sqlite3
 import sys
 
-import ycdl
+from voussoirkit import pathclass
+from voussoirkit import sqlhelpers
+from voussoirkit import vlogging
 
-class Migrator:
-    '''
-    Many of the upgraders involve adding columns. ALTER TABLE ADD COLUMN only
-    allows adding at the end, which I usually don't prefer. In order to add a
-    column in the middle, you must rename the table, create a new one, transfer
-    the data, and drop the old one. But, foreign keys and indices will still
-    point to the old table, which causes broken foreign keys and dropped
-    indices. So, the only way to prevent all that is to regenerate all affected
-    tables and indices. Rather than parsing relationships to determine the
-    affected tables, this implementation just regenerates everything.
+log = vlogging.get_logger(__name__, 'database_upgrader')
 
-    It's kind of horrible but it allows me to have the columns in the order I
-    want instead of just always appending. Besides, modifying collations cannot
-    be done in-place either.
+upgrade_functions = []
 
-    If you want to truly remove a table or index and not have it get
-    regenerated, just do that before instantiating the Migrator.
-    '''
-    def __init__(self, ycdldb):
-        self.ycdldb = ycdldb
+def register(function):
+    upgrade_functions.append(function)
+    return function
 
-        query = 'SELECT name, sql FROM sqlite_master WHERE type == "table"'
-        self.tables = {
-            name: {'create': sql, 'transfer': f'INSERT INTO {name} SELECT * FROM {name}_old'}
-            for (name, sql) in self.ycdldb.select(query)
-        }
-
-        # The user may be adding entirely new tables derived from the data of
-        # old ones. We'll need to skip new tables for the rename and drop_old
-        # steps. So we track which tables already existed at the beginning.
-        self.existing_tables = set(self.tables)
-
-        query = 'SELECT name, sql FROM sqlite_master WHERE type == "index" AND name NOT LIKE "sqlite_%"'
-        self.indices = list(self.ycdldb.select(query))
-
-    def go(self):
-        # This loop is split in many parts, because otherwise if table A
-        # references table B and table A is completely reconstructed, it will
-        # be pointing to the version of B which has not been reconstructed yet,
-        # which is about to get renamed to B_old and then A's reference will be
-        # broken.
-        self.ycdldb.pragma_write('foreign_keys', 'OFF')
-        for (name, table) in self.tables.items():
-            if name not in self.existing_tables:
-                continue
-            self.ycdldb.execute_write(f'ALTER TABLE {name} RENAME TO {name}_old')
-
-        for (name, table) in self.tables.items():
-            self.ycdldb.execute_write(table['create'])
-
-        for (name, table) in self.tables.items():
-            self.ycdldb.execute_write(table['transfer'])
-
-        for (name, query) in self.tables.items():
-            if name not in self.existing_tables:
-                continue
-            self.ycdldb.execute_write(f'DROP TABLE {name}_old')
-
-        for (name, query) in self.indices:
-            self.ycdldb.execute_write(query)
-        self.ycdldb.pragma_write('foreign_keys', 'ON')
-
-def upgrade_1_to_2(ycdldb):
+@register
+def upgrade_1_to_2(data_directory):
     '''
     In this version, the `duration` column was added to the videos table.
     '''
-    m = Migrator(ycdldb)
-
-    m.tables['videos']['create'] = '''
-    CREATE TABLE videos(
+    log.info('Upgrading 1 to 2.')
+    sql = sqlite3.connect(data_directory.with_child('ycdl.db'), autocommit=True)
+    sql.executescript('''
+    PRAGMA foreign_keys = off;
+    BEGIN IMMEDIATE;
+    CREATE TABLE videos_new(
         id TEXT,
         published INT,
         author_id TEXT,
@@ -82,9 +35,7 @@ def upgrade_1_to_2(ycdldb):
         thumbnail TEXT,
         download TEXT
     );
-    '''
-    m.tables['videos']['transfer'] = '''
-    INSERT INTO videos SELECT
+    INSERT INTO videos_new SELECT
         id,
         published,
         author_id,
@@ -93,26 +44,49 @@ def upgrade_1_to_2(ycdldb):
         NULL,
         thumbnail,
         download
-    FROM videos_old;
-    '''
+    FROM videos;
+    DROP TABLE videos;
+    ALTER TABLE videos_new RENAME TO videos;
+    CREATE INDEX index_video_author ON videos(author_id);
+    CREATE INDEX index_video_author_download ON videos(author_id, download);
+    CREATE INDEX index_video_id ON videos(id);
+    CREATE INDEX index_video_published ON videos(published);
+    CREATE INDEX index_video_download ON videos(download);
+    PRAGMA user_version = 2;
+    COMMIT;
+    PRAGMA foreign_keys = on;
+    ''')
+    sql.close()
 
-    m.go()
-
-def upgrade_2_to_3(ycdldb):
+@register
+def upgrade_2_to_3(data_directory):
     '''
     In this version, the `automark` column was added to the channels table, where
     you can set channels to automatically mark videos as ignored or downloaded.
     '''
-    ycdldb.sql.execute('ALTER TABLE channels ADD COLUMN automark TEXT')
+    log.info('Upgrading 2 to 3.')
+    sql = sqlite3.connect(data_directory.with_child('ycdl.db'), autocommit=True)
+    sql.executescript('''
+    PRAGMA foreign_keys = off;
+    BEGIN IMMEDIATE;
+    ALTER TABLE channels ADD COLUMN automark TEXT;
+    PRAGMA user_version = 3;
+    COMMIT;
+    PRAGMA foreign_keys = on;
+    ''')
+    sql.close()
 
-def upgrade_3_to_4(ycdldb):
+@register
+def upgrade_3_to_4(data_directory):
     '''
     In this version, the `views` column was added to the videos table.
     '''
-    m = Migrator(ycdldb)
-
-    m.tables['videos']['create'] = '''
-    CREATE TABLE videos(
+    log.info('Upgrading 3 to 4.')
+    sql = sqlite3.connect(data_directory.with_child('ycdl.db'), autocommit=True)
+    sql.executescript('''
+    PRAGMA foreign_keys = off;
+    BEGIN IMMEDIATE;
+    CREATE TABLE videos_new(
         id TEXT,
         published INT,
         author_id TEXT,
@@ -123,9 +97,7 @@ def upgrade_3_to_4(ycdldb):
         thumbnail TEXT,
         download TEXT
     );
-    '''
-    m.tables['videos']['transfer'] = '''
-    INSERT INTO videos SELECT
+    INSERT INTO videos_new SELECT
         id,
         published,
         author_id,
@@ -135,61 +107,96 @@ def upgrade_3_to_4(ycdldb):
         NULL,
         thumbnail,
         download
-    FROM videos_old;
-    '''
+    FROM videos;
+    DROP TABLE videos;
+    ALTER TABLE videos_new RENAME TO videos;
+    CREATE INDEX index_video_author ON videos(author_id);
+    CREATE INDEX index_video_author_download ON videos(author_id, download);
+    CREATE INDEX index_video_id ON videos(id);
+    CREATE INDEX index_video_published ON videos(published);
+    CREATE INDEX index_video_download ON videos(download);
+    PRAGMA user_version = 4;
+    COMMIT;
+    PRAGMA foreign_keys = on;
+    ''')
+    sql.close()
 
-    m.go()
-
-def upgrade_4_to_5(ycdldb):
+@register
+def upgrade_4_to_5(data_directory):
     '''
     In this version, the `uploads_playlist` column was added to the channels table.
     '''
-    m = Migrator(ycdldb)
+    log.info('Upgrading 4 to 5.')
 
-    m.tables['channels']['create'] = '''
-    CREATE TABLE channels(
-        id TEXT,
-        name TEXT,
-        uploads_playlist TEXT,
-        directory TEXT COLLATE NOCASE,
-        automark TEXT
-    );
-    '''
-    m.tables['channels']['transfer'] = '''
-    INSERT INTO channels SELECT
-        id,
-        name,
-        NULL,
-        directory,
-        automark
-    FROM channels_old;
-    '''
+    sql = sqlite3.connect(data_directory.with_child('ycdl.db'), autocommit=True)
+    try:
+        rows = sql.execute('SELECT id FROM channels').fetchall()
+        playlists = {}
+        if rows:
+            # Imported here so that the other upgrade steps do not require ycdl
+            # or Youtube credentials.
+            import ycdl
+            import youtube_credentials
+            youtube = ycdl.ytapi.Youtube(youtube_credentials.get_youtube_key())
 
-    m.go()
+            for (channel_id,) in rows:
+                try:
+                    uploads_playlist = youtube.get_user_uploads_playlist_id(channel_id)
+                except ycdl.ytapi.ChannelNotFound:
+                    continue
+                log.info('%s has playlist %s.', channel_id, uploads_playlist)
+                playlists[channel_id] = uploads_playlist
 
-    rows = ycdldb.sql.execute('SELECT id FROM channels').fetchall()
-    channels = [row[0] for row in rows]
-    for channel in channels:
-        try:
-            uploads_playlist = ycdldb.youtube.get_user_uploads_playlist_id(channel)
-        except ycdl.ytapi.ChannelNotFound:
-            continue
-        print(f'{channel} has playlist {uploads_playlist}.')
-        ycdldb.sql.execute(
-            'UPDATE channels SET uploads_playlist = ? WHERE id = ?',
-            [uploads_playlist, channel]
-        )
+        sql.executescript('''
+        PRAGMA foreign_keys = off;
+        BEGIN IMMEDIATE;
+        CREATE TABLE channels_new(
+            id TEXT,
+            name TEXT,
+            uploads_playlist TEXT,
+            directory TEXT COLLATE NOCASE,
+            automark TEXT
+        );
+        INSERT INTO channels_new SELECT
+            id,
+            name,
+            NULL,
+            directory,
+            automark
+        FROM channels;
+        DROP TABLE channels;
+        ALTER TABLE channels_new RENAME TO channels;
+        CREATE INDEX index_channel_id ON channels(id);
+        CREATE INDEX IF NOT EXISTS index_video_download_published ON videos(download, published);
+        ''')
 
-def upgrade_5_to_6(ycdldb):
+        for (channel_id, uploads_playlist) in playlists.items():
+            sql.execute(
+                'UPDATE channels SET uploads_playlist = ? WHERE id = ?',
+                [uploads_playlist, channel_id]
+            )
+
+        sql.executescript('''
+        PRAGMA user_version = 5;
+        COMMIT;
+        PRAGMA foreign_keys = on;
+        ''')
+    finally:
+        sql.close()
+
+@register
+def upgrade_5_to_6(data_directory):
     '''
     In this version, the `directory` column of the channels table was renamed
     to `download_directory` to be in line with the default config's name for
     the same value, and the `queuefile_extension` column was added.
     '''
-    m = Migrator(ycdldb)
-
-    m.tables['channels']['create'] = '''
-    CREATE TABLE channels(
+    log.info('Upgrading 5 to 6.')
+    sql = sqlite3.connect(data_directory.with_child('ycdl.db'), autocommit=True)
+    sql.executescript('''
+    PRAGMA foreign_keys = off;
+    BEGIN IMMEDIATE;
+    CREATE TABLE channels_new(
         id TEXT,
         name TEXT,
         uploads_playlist TEXT,
@@ -197,63 +204,82 @@ def upgrade_5_to_6(ycdldb):
         queuefile_extension TEXT COLLATE NOCASE,
         automark TEXT
     );
-    '''
-    m.tables['channels']['transfer'] = '''
-    INSERT INTO channels SELECT
+    INSERT INTO channels_new SELECT
         id,
         name,
         uploads_playlist,
         directory,
         NULL,
         automark
-    FROM channels_old;
-    '''
+    FROM channels;
+    DROP TABLE channels;
+    ALTER TABLE channels_new RENAME TO channels;
+    CREATE INDEX index_channel_id ON channels(id);
+    PRAGMA user_version = 6;
+    COMMIT;
+    PRAGMA foreign_keys = on;
+    ''')
+    sql.close()
 
-    m.go()
-
-def upgrade_6_to_7(ycdldb):
+@register
+def upgrade_6_to_7(data_directory):
     '''
     In this version, the `download` column of the videos table was renamed to
     `state`. The vocabulary throughout the rest of the program had already
     evolved and the database column was behind the times.
     '''
-    ycdldb.sql.execute('ALTER TABLE videos RENAME COLUMN download TO state')
-    ycdldb.sql.execute('DROP INDEX IF EXISTS index_video_author_download')
-    ycdldb.sql.execute('DROP INDEX IF EXISTS index_video_download')
-    ycdldb.sql.execute('DROP INDEX IF EXISTS index_video_download_published')
-    # /videos/state?orderby=published
-    ycdldb.sql.execute('CREATE INDEX index_video_state_published on videos(state, published)')
+    log.info('Upgrading 6 to 7.')
+    sql = sqlite3.connect(data_directory.with_child('ycdl.db'), autocommit=True)
+    sql.executescript('''
+    PRAGMA foreign_keys = off;
+    BEGIN IMMEDIATE;
+    ALTER TABLE videos RENAME COLUMN download TO state;
+    DROP INDEX IF EXISTS index_video_author_download;
+    DROP INDEX IF EXISTS index_video_download;
+    DROP INDEX IF EXISTS index_video_download_published;
+    CREATE INDEX index_video_author_state ON videos(author_id, state);
+    CREATE INDEX index_video_state ON videos(state);
+    CREATE INDEX index_video_state_published ON videos(state, published);
+    PRAGMA user_version = 7;
+    COMMIT;
+    PRAGMA foreign_keys = on;
+    ''')
+    sql.close()
 
-def upgrade_7_to_8(ycdldb):
+@register
+def upgrade_7_to_8(data_directory):
     '''
     In this version, indexes were optimized by adding indexes that satisfy the
     major use cases, and deleting indexes that are redundant in the presence of
     another multi-column index.
     '''
-    # /channel?orderby=published
-    ycdldb.sql.execute('''
-        CREATE INDEX IF NOT EXISTS index_video_author_published on videos(author_id, published);
+    log.info('Upgrading 7 to 8.')
+    sql = sqlite3.connect(data_directory.with_child('ycdl.db'), autocommit=True)
+    sql.executescript('''
+    PRAGMA foreign_keys = off;
+    BEGIN IMMEDIATE;
+    CREATE INDEX index_video_author_published ON videos(author_id, published);
+    CREATE INDEX index_video_author_state_published ON videos(author_id, state, published);
+    DROP INDEX IF EXISTS index_video_author;
+    DROP INDEX IF EXISTS index_video_author_state;
+    DROP INDEX IF EXISTS index_video_state;
+    PRAGMA user_version = 8;
+    COMMIT;
+    PRAGMA foreign_keys = on;
     ''')
-    # /channel/state?orderby=published
-    ycdldb.sql.execute('''
-        CREATE INDEX IF NOT EXISTS index_video_author_state_published
-        on videos(author_id, state, published);
-    ''')
-    # Redundant due to (author, published)
-    ycdldb.sql.execute('DROP INDEX IF EXISTS index_video_author')
-    # Redundant due to (author, state, published)
-    ycdldb.sql.execute('DROP INDEX IF EXISTS index_video_author_state')
-    # Redundant due to (state, published)
-    ycdldb.sql.execute('DROP INDEX IF EXISTS index_video_state')
+    sql.close()
 
-def upgrade_8_to_9(ycdldb):
+@register
+def upgrade_8_to_9(data_directory):
     '''
     In this version, the `live_broadcast` column was added to the videos table.
     '''
-    m = Migrator(ycdldb)
-
-    m.tables['videos']['create'] = '''
-    CREATE TABLE IF NOT EXISTS videos(
+    log.info('Upgrading 8 to 9.')
+    sql = sqlite3.connect(data_directory.with_child('ycdl.db'), autocommit=True)
+    sql.executescript('''
+    PRAGMA foreign_keys = off;
+    BEGIN IMMEDIATE;
+    CREATE TABLE videos_new(
         id TEXT,
         published INT,
         author_id TEXT,
@@ -265,9 +291,7 @@ def upgrade_8_to_9(ycdldb):
         live_broadcast TEXT,
         state TEXT
     );
-    '''
-    m.tables['videos']['transfer'] = '''
-    INSERT INTO videos SELECT
+    INSERT INTO videos_new SELECT
         id,
         published,
         author_id,
@@ -278,84 +302,66 @@ def upgrade_8_to_9(ycdldb):
         thumbnail,
         NULL,
         state
-    FROM videos_old;
-    '''
+    FROM videos;
+    DROP TABLE videos;
+    ALTER TABLE videos_new RENAME TO videos;
+    CREATE INDEX index_video_author_published ON videos(author_id, published);
+    CREATE INDEX index_video_author_state_published ON videos(author_id, state, published);
+    CREATE INDEX index_video_id ON videos(id);
+    CREATE INDEX index_video_published ON videos(published);
+    CREATE INDEX index_video_state_published ON videos(state, published);
+    PRAGMA user_version = 9;
+    COMMIT;
+    PRAGMA foreign_keys = on;
+    ''')
+    sql.close()
 
-    m.go()
-
-def upgrade_9_to_10(ycdldb):
+@register
+def upgrade_9_to_10(data_directory):
     '''
     In this version, the `autorefresh` column was added to the channels table.
     '''
-    m = Migrator(ycdldb)
+    log.info('Upgrading 9 to 10.')
+    sql = sqlite3.connect(data_directory.with_child('ycdl.db'), autocommit=True)
+    sql.executescript('''
+    PRAGMA foreign_keys = off;
+    BEGIN IMMEDIATE;
+    ALTER TABLE channels ADD COLUMN autorefresh INT;
+    PRAGMA user_version = 10;
+    COMMIT;
+    PRAGMA foreign_keys = on;
+    ''')
+    sql.close()
 
-    m.tables['channels']['create'] = '''
-    CREATE TABLE IF NOT EXISTS channels(
-        id TEXT,
-        name TEXT,
-        uploads_playlist TEXT,
-        download_directory TEXT COLLATE NOCASE,
-        queuefile_extension TEXT COLLATE NOCASE,
-        automark TEXT,
-        autorefresh INT
-    );
-    '''
-    m.tables['channels']['transfer'] = '''
-    INSERT INTO channels SELECT
-        id,
-        name,
-        uploads_playlist,
-        download_directory,
-        queuefile_extension,
-        automark,
-        1
-    FROM channels_old;
-    '''
-
-    m.go()
-
-def upgrade_10_to_11(ycdldb):
+@register
+def upgrade_10_to_11(data_directory):
     '''
     In this version, the `last_refresh` column was added to the channels table.
     '''
-    m = Migrator(ycdldb)
+    log.info('Upgrading 10 to 11.')
+    sql = sqlite3.connect(data_directory.with_child('ycdl.db'), autocommit=True)
+    sql.executescript('''
+    PRAGMA foreign_keys = off;
+    BEGIN IMMEDIATE;
+    ALTER TABLE channels ADD COLUMN last_refresh INT;
+    PRAGMA user_version = 11;
+    COMMIT;
+    PRAGMA foreign_keys = on;
+    ''')
+    sql.close()
 
-    m.tables['channels']['create'] = '''
-    CREATE TABLE IF NOT EXISTS channels(
-        id TEXT,
-        name TEXT,
-        uploads_playlist TEXT,
-        download_directory TEXT COLLATE NOCASE,
-        queuefile_extension TEXT COLLATE NOCASE,
-        automark TEXT,
-        autorefresh INT,
-        last_refresh INT
-    );
-    '''
-    m.tables['channels']['transfer'] = '''
-    INSERT INTO channels SELECT
-        id,
-        name,
-        uploads_playlist,
-        download_directory,
-        queuefile_extension,
-        automark,
-        autorefresh,
-        NULL
-    FROM channels_old;
-    '''
-
-    m.go()
-
-def upgrade_11_to_12(ycdldb):
+@register
+def upgrade_11_to_12(data_directory):
     '''
     In this version, the `ignore_shorts` column was added to the channels table
     and `is_shorts` was added to the videos table.
     '''
-    m = Migrator(ycdldb)
-
-    m.tables['channels']['create'] = '''
-    CREATE TABLE IF NOT EXISTS channels(
+    log.info('Upgrading 11 to 12.')
+    sql = sqlite3.connect(data_directory.with_child('ycdl.db'), autocommit=True)
+    sql.executescript('''
+    PRAGMA foreign_keys = off;
+    BEGIN IMMEDIATE;
+    CREATE TABLE channels_new(
         id TEXT,
         name TEXT,
         uploads_playlist TEXT,
@@ -366,9 +372,7 @@ def upgrade_11_to_12(ycdldb):
         last_refresh INT,
         ignore_shorts INT NOT NULL
     );
-    '''
-    m.tables['channels']['transfer'] = '''
-    INSERT INTO channels SELECT
+    INSERT INTO channels_new SELECT
         id,
         name,
         uploads_playlist,
@@ -378,71 +382,47 @@ def upgrade_11_to_12(ycdldb):
         autorefresh,
         last_refresh,
         1
-    FROM channels_old;
-    '''
-    m.tables['videos']['create'] = '''
-    CREATE TABLE IF NOT EXISTS videos(
-        id TEXT,
-        published INT,
-        author_id TEXT,
-        title TEXT,
-        description TEXT,
-        duration INT,
-        views INT,
-        thumbnail TEXT,
-        live_broadcast TEXT,
-        state TEXT,
-        is_shorts INT
-    );
-    '''
-    m.tables['videos']['transfer'] = '''
-    INSERT INTO videos SELECT
-        id,
-        published,
-        author_id,
-        title,
-        description,
-        duration,
-        views,
-        thumbnail,
-        live_broadcast,
-        state,
-        NULL
-    FROM videos_old;
-    '''
-
-    m.go()
+    FROM channels;
+    DROP TABLE channels;
+    ALTER TABLE channels_new RENAME TO channels;
+    CREATE INDEX index_channel_id ON channels(id);
+    ALTER TABLE videos ADD COLUMN is_shorts INT;
+    PRAGMA user_version = 12;
+    COMMIT;
+    PRAGMA foreign_keys = on;
+    ''')
+    sql.close()
 
 def upgrade_all(data_directory):
     '''
     Given the directory containing a ycdl database, apply all of the
     needed upgrade_x_to_y functions in order.
     '''
-    ycdldb = ycdl.ycdldb.YCDLDB(data_directory, skip_version_check=True)
+    data_directory = pathclass.Path(data_directory)
+    db_file = data_directory.with_child('ycdl.db')
+    db_file.assert_is_file()
+    sql = sqlite3.connect(db_file, autocommit=True)
+    current_version = int(sql.execute('PRAGMA user_version').fetchone()[0])
 
-    current_version = ycdldb.pragma_read_one('user_version')
-    needed_version = ycdl.constants.DATABASE_VERSION
-
-    if current_version == needed_version:
-        print('Already up to date with version %d.' % needed_version)
-        return
-
-    for version_number in range(current_version + 1, needed_version + 1):
-        print('Upgrading from %d to %d.' % (current_version, version_number))
-        upgrade_function = 'upgrade_%d_to_%d' % (current_version, version_number)
-        upgrade_function = eval(upgrade_function)
-
-        with ycdldb.transaction:
-            ycdldb.pragma_write('foreign_keys', 'ON')
-            upgrade_function(ycdldb)
-            ycdldb.pragma_write('user_version', version_number)
-
-        current_version = version_number
-    print('Upgrades finished.')
+    try:
+        for upgrade_function in upgrade_functions:
+            (from_version, to_version) = re.search(r'upgrade_(\d+)_to_(\d+)', upgrade_function.__name__).groups()
+            (from_version, to_version) = (int(from_version), int(to_version))
+            if from_version < current_version:
+                continue
+            sqlhelpers.assert_user_version(sql, from_version)
+            upgrade_function(data_directory)
+            sqlhelpers.assert_user_version(sql, to_version)
+            current_version = to_version
+    finally:
+        sql.close()
+    log.info(f'Upgrades finished at version {current_version}.')
 
 def upgrade_all_argparse(args):
-    return upgrade_all(data_directory=args.data_directory)
+    upgrade_all(data_directory=args.data_directory)
+    return 0
 
+@vlogging.main_decorator(log=log)
 def main(argv):
     parser = argparse.ArgumentParser()
 
